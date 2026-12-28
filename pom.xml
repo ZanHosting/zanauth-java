@@ -1,0 +1,77 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  `mvn install` builds the JAR and installs it into your local Maven repository so other projects can
+  declare com.zanhosting:zanauth:2026.12.0 as a dependency.
+  Tests are run via ./test.sh rather than Maven Surefire.
+-->
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+  <modelVersion>4.0.0</modelVersion>
+
+  <groupId>com.zanhosting</groupId>
+  <artifactId>zanauth</artifactId>
+  <version>2026.12.0</version>
+  <packaging>jar</packaging>
+
+  <name>ZanAuth SDK for Java</name>
+  <description>Official ZanAuth SDK for Java: OAuth 2.0 sign-in with PKCE, local token verification, machine tokens, and the ZanAuth API with no third-party dependencies.</description>
+  <url>https://zanauth.com</url>
+
+  <licenses>
+    <license>
+      <name>Apache License, Version 2.0</name>
+      <url>https://www.apache.org/licenses/LICENSE-2.0.txt</url>
+      <distribution>repo</distribution>
+    </license>
+  </licenses>
+
+  <developers>
+    <developer>
+      <name>ZanHosting Corporation</name>
+      <url>https://zanauth.com</url>
+    </developer>
+  </developers>
+
+  <scm>
+    <connection>scm:git:https://github.com/zanhosting/zanauth-java.git</connection>
+    <developerConnection>scm:git:https://github.com/zanhosting/zanauth-java.git</developerConnection>
+    <url>https://github.com/zanhosting/zanauth-java</url>
+  </scm>
+
+  <properties>
+    <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+    <maven.compiler.release>17</maven.compiler.release>
+    <!-- Tests are run via ./test.sh rather than Maven Surefire. -->
+    <maven.test.skip>true</maven.test.skip>
+  </properties>
+
+  <build>
+    <plugins>
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-jar-plugin</artifactId>
+        <version>3.4.2</version>
+        <configuration>
+          <archive>
+            <manifestEntries>
+              <Automatic-Module-Name>com.zanauth</Automatic-Module-Name>
+            </manifestEntries>
+          </archive>
+        </configuration>
+      </plugin>
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-compiler-plugin</artifactId>
+        <version>3.14.0</version>
+        <configuration>
+          <release>17</release>
+          <compilerArgs>
+            <arg>-Xlint:all</arg>
+            <arg>-Werror</arg>
+          </compilerArgs>
+        </configuration>
+      </plugin>
+    </plugins>
+  </build>
+</project>
