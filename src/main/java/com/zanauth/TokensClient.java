@@ -6,6 +6,8 @@ import com.zanauth.internal.Discovery;
 import com.zanauth.internal.Http;
 import com.zanauth.internal.Json;
 import com.zanauth.internal.Verify;
+import java.net.URI;
+import java.net.URISyntaxException;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.util.LinkedHashMap;
@@ -13,11 +15,16 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.function.LongSupplier;
+import java.util.regex.Pattern;
 
 /** Local verification for {@code at+jwt} access tokens and ID tokens, plus introspection for static API keys. */
 public final class TokensClient {
     private static final long CLOCK_LEEWAY_SECONDS = 30;
     private static final List<String> ACCESS_TYPES = List.of("at+jwt", "application/at+jwt");
+
+    private static final Pattern IPV4 =
+        Pattern.compile("((25[0-5]|2[0-4]\\d|1\\d\\d|[1-9]?\\d)\\.){3}(25[0-5]|2[0-4]\\d|1\\d\\d|[1-9]?\\d)");
+    private static final Pattern IPV6_CHARACTERS = Pattern.compile("[0-9A-Fa-f.]*:[0-9A-Fa-f:.]*");
 
     private final String issuer;
     private final ClientAuth auth;
@@ -66,11 +73,21 @@ public final class TokensClient {
 
     /** Introspects a static API key with ZanAuth (RFC 7662). Makes a network request. */
     public Introspection introspect(String staticKey) {
+        return introspect(staticKey, null);
+    }
+
+    /**
+     * Introspects a static API key, telling ZanAuth the address it was presented from, for a key
+     * limited to address ranges. A null {@code clientIp} sends none.
+     */
+    public Introspection introspect(String staticKey, String clientIp) {
+        Map<String, String> from = clientIpField(clientIp);
         if (!auth.confidential()) {
             throw new ConfigException("missing_credential", "Introspection needs the app's credential.");
         }
         Map<String, String> form = new LinkedHashMap<>();
         form.put("token", staticKey);
+        form.putAll(from);
         // A client assertion always targets the token endpoint, even when calling introspection.
         Map<String, String> headers = auth.apply(discovery.endpoint("token_endpoint"), form);
         Map<String, Object> data = http.json(discovery.endpoint("introspection_endpoint"), "POST", headers, form);
@@ -81,6 +98,32 @@ public final class TokensClient {
             data.get("scope") instanceof String scope ? scope : null,
             data.get("exp") instanceof Long exp ? exp : null,
             data);
+    }
+
+    /** The form field that carries the visitor's address to ZanAuth, or nothing without one. */
+    static Map<String, String> clientIpField(String clientIp) {
+        if (clientIp == null) {
+            return Map.of();
+        }
+        if (!isIpAddress(clientIp)) {
+            throw new ConfigException("invalid_config", "The client IP is not an IP address.");
+        }
+        return Map.of("za_client_ip", clientIp);
+    }
+
+    /** Reads the text only: nothing is looked up. */
+    private static boolean isIpAddress(String text) {
+        if (IPV4.matcher(text).matches()) {
+            return true;
+        }
+        if (!IPV6_CHARACTERS.matcher(text).matches()) {
+            return false;
+        }
+        try {
+            return new URI("http://[" + text + "]").getHost() != null;
+        } catch (URISyntaxException notAnAddress) {
+            return false;
+        }
     }
 
     static boolean audienceMatches(Object claim, String expected) {

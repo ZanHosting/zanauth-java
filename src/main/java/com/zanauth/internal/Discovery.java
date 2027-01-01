@@ -16,14 +16,17 @@ import java.util.function.Supplier;
 /**
  * Caches discovery metadata and JWKS keys for at most 10 minutes so keys
  * removed from ZanAuth stop being accepted promptly. A failed fetch keeps
- * serving the cached copy and retries after a one-minute cooldown. An unknown
- * {@code kid} triggers an early JWKS refetch, also rate-limited to once per
- * minute. Only one thread fetches at a time; concurrent callers use the cached
- * copy and block only when no usable value is cached.
+ * serving the cached copy until 24 hours after its last good read, and retries
+ * after a one-minute cooldown. An unknown {@code kid} triggers an early JWKS
+ * refetch, also rate-limited to once per minute. Only one thread fetches at a
+ * time; concurrent callers use the cached copy and block only when no usable
+ * value is cached.
  */
 public final class Discovery {
     private static final long MAX_AGE_SECONDS = 600;
     private static final long RETRY_SECONDS = 60;
+    /** A copy this long after its last good read counts as missing. */
+    private static final long KEPT_SECONDS = 86400;
 
     private final String issuer;
     private final Http http;
@@ -69,7 +72,7 @@ public final class Discovery {
             return value;
         }
         ReentrantLock lock = locks.computeIfAbsent(key, ignored -> new ReentrantLock());
-        if (value == null || early) {
+        if (value == null || !usable(entry) || early) {
             lock.lock();
         } else if (!lock.tryLock()) {
             return value;
@@ -99,7 +102,7 @@ public final class Discovery {
                 cache.set(key, entry);
             }
             Map<String, Object> answer = Json.asObject(entry.get("value"));
-            if (answer != null) {
+            if (answer != null && usable(entry)) {
                 return answer;
             }
             throw failure(Json.asObject(entry.get("error")));
@@ -119,6 +122,11 @@ public final class Discovery {
         return Boolean.TRUE.equals(kept.get("http"))
             ? new HttpException(code, message, status, requestId, null, null)
             : new TokenException(code, message, status, requestId, null, null);
+    }
+
+    private boolean usable(Map<String, Object> entry) {
+        long readAt = entry.get("read_at") instanceof Number number ? number.longValue() : 0;
+        return clock.getAsLong() - readAt < KEPT_SECONDS;
     }
 
     private boolean fresh(Map<String, Object> entry) {

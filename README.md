@@ -4,7 +4,7 @@ This library is the official Java SDK for [ZanAuth](https://zanauth.com). It hel
 
 Because ZanAuth implements standard OpenID Connect, you can connect with any OpenID Connect library and don't need to use this SDK. It is an optional, open-source shortcut that handles the parts that are easy to get wrong (such as PKCE, `state`, `nonce`, the `iss` callback check, local token verification, and sealed session cookies) so you don't have to build them yourself.
 
-This is version 2026.12.1.
+This is version 2026.12.2.
 
 - **Sign-in:** Always uses OAuth 2.0 with PKCE, `state`, and `nonce`, and validates the `iss` parameter returned on the callback.
 - **Tokens:** Verifies access tokens and ID tokens locally, supports token introspection, and requests machine tokens with a client secret or private key.
@@ -29,13 +29,13 @@ Then add it as a dependency in your project:
 <dependency>
   <groupId>com.zanhosting</groupId>
   <artifactId>zanauth</artifactId>
-  <version>2026.12.1</version>
+  <version>2026.12.2</version>
 </dependency>
 ```
 
 ```kotlin
 repositories { mavenLocal() }                  // Gradle
-dependencies { implementation("com.zanhosting:zanauth:2026.12.1") }
+dependencies { implementation("com.zanhosting:zanauth:2026.12.2") }
 ```
 
 If you aren't using Maven, run `./build.sh` to compile `build/zanauth.jar` and add that JAR to your classpath.
@@ -72,26 +72,27 @@ Create a single client instance and share it across threads. Because `issuer` is
 | `api` | Customer-area API, such as `client.api.galaxies.solarSystems.planets.list(galaxyId, solarSystemId)` |
 | `account` | `url()` |
 
-`new SignInOptions()` has `scopes(...)` (`openid profile email` by default), `prompt`, `loginHint`, `uiLocales`, `resource` and `extraParameter(name, value)` (another authorization parameter). An extra parameter with a name the SDK sets itself is refused with `invalid_config`.
+`new SignInOptions()` has `scopes(...)` (`openid profile email` by default), `prompt`, `loginHint`, `uiLocales`, `resource`, `inviteKey` (sent as `za_invite_key`) and `extraParameter(name, value)` (another authorization parameter). An extra parameter with a name the SDK sets itself is refused with `invalid_config`.
 
 `request.authenticate` takes a lookup function that maps a header name to its value, such as `exchange.getRequestHeaders()::getFirst` or a servlet's `request::getHeader`.
 
-Discovery metadata and signing keys are cached for up to 10 minutes. If ZanAuth is temporarily unreachable, the SDK continues serving the cached copy. The default cache lives in memory. If you implement `Cache` to store cached data elsewhere, make sure only your application can write to that store, because anyone who can modify cached keys controls which keys your app trusts.
+Discovery metadata and signing keys are cached for up to 10 minutes. If ZanAuth is temporarily unreachable, the SDK keeps using the cached copy for up to 24 hours after it last read it. After that it refuses tokens until it can read ZanAuth's keys again. The default cache lives in memory. If you implement `Cache` to store cached data elsewhere, make sure only your application can write to that store, because anyone who can modify cached keys controls which keys your app trusts.
 
 Anything marked as internal may change at any time.
 
 ## ZanAuth-initiated sign-in
 
-If your app registers an `initiate_login_uri`, ZanAuth can initiate sign-in by redirecting the user to that URL with `iss` and `login_hint` query parameters:
+If your app registers an `initiate_login_uri`, ZanAuth can initiate sign-in by redirecting the user to that URL with `iss` and `login_hint` query parameters. An invite link also leads there and carries `za_invite_key`. Pass it on, or the invited user can't sign up.
 
 ```java
 Map<String, Client> clients = Map.of(firstIssuer, first, secondIssuer, second);
 SignInStart start = SignInClient.startFromInitiateLogin(
-    request.getParameter("iss"), request.getParameter("login_hint"), clients::get, redirectUri);
+    request.getParameter("iss"), request.getParameter("login_hint"), clients::get, redirectUri,
+    new SignInOptions().inviteKey(request.getParameter("za_invite_key")));
 // Seal start.pending() and redirect to start.url(), just like after client.signIn.start.
 ```
 
-You can pass an optional fifth `SignInOptions` argument; the SDK copies it and leaves your instance unchanged. If no client matches the issuer, the method throws a `CallbackException` with `code()` set to `unknown_issuer` without sending any network request. Issuer URLs are compared verbatim, except that a single trailing slash is ignored.
+The fifth `SignInOptions` argument is optional; the SDK copies it and leaves your instance unchanged. If no client matches the issuer, the method throws a `CallbackException` with `code()` set to `unknown_issuer` without sending any network request. Issuer URLs are compared verbatim, except that a single trailing slash is ignored.
 
 ## Errors
 
@@ -121,6 +122,10 @@ This SDK supports EdDSA, ES256, ES384, and RS256. ML-DSA requires Java 24 or lat
 The sealed cookie format is shared across every ZanAuth SDK. Stored sessions keep the tokens along with the user's subject and issuer rather than the raw ID token; `finish` and `refresh` return the ID token's claims on `session.claims()`.
 
 `session.open` refuses a session cookie whose time has passed with `code()` `token_expired`. `session.openPending` and `signIn.finish` refuse a pending sign-in whose time has passed with `pending_expired`; start the sign-in again.
+
+## The client IP
+
+When your organization or app has the IP address check on, or a static key is limited to address ranges, ZanAuth needs the visitor's address, not your server's. Give it to `signIn.finish`, `session.refresh`, `tokens.introspect` and `request.authenticate` as `clientIp`, the last argument of an overload. Pass the address your server saw the request come from. If your app is behind a proxy or load balancer, use the address your own proxy recorded, and never a header that a visitor can set. Pass it when you finish the sign-in and at every refresh: an app that passes it only at the refresh can still sign out a user who has both IPv4 and IPv6. ZanAuth uses it only when your app has a client secret. Without the check, leave it out. A value that is not an IP address is refused with `invalid_config`. The examples leave it out, because on your own machine the address they see is `127.0.0.1`.
 
 ## Signing out without a confirmation prompt
 

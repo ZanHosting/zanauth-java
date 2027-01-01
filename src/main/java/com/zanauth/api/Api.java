@@ -2112,6 +2112,14 @@ public final class Api {
             this.transport = transport;
         }
 
+        public Object deleteRoleInvite(String galaxyId, String solarSystemId, String roleInviteId) {
+            return deleteRoleInvite(galaxyId, solarSystemId, roleInviteId, (CallOptions) null);
+        }
+
+        public Object deleteRoleInvite(String galaxyId, String solarSystemId, String roleInviteId, CallOptions options) {
+            return transport.request("DELETE", "/galaxies/" + ApiTransport.segment(galaxyId) + "/solar_systems/" + ApiTransport.segment(solarSystemId) + "/team/role_invites/" + ApiTransport.segment(roleInviteId), null, options == null ? null : options.query(), options == null ? null : options.idempotencyKey(), false);
+        }
+
         public Object get(String galaxyId, String solarSystemId, String beingId) {
             return get(galaxyId, solarSystemId, beingId, (CallOptions) null);
         }
@@ -2382,6 +2390,14 @@ public final class Api {
 
         GalaxiesTeamApi(ApiTransport transport) {
             this.transport = transport;
+        }
+
+        public Object deleteRoleInvite(String galaxyId, String roleInviteId) {
+            return deleteRoleInvite(galaxyId, roleInviteId, (CallOptions) null);
+        }
+
+        public Object deleteRoleInvite(String galaxyId, String roleInviteId, CallOptions options) {
+            return transport.request("DELETE", "/galaxies/" + ApiTransport.segment(galaxyId) + "/team/role_invites/" + ApiTransport.segment(roleInviteId), null, options == null ? null : options.query(), options == null ? null : options.idempotencyKey(), false);
         }
 
         public Object get(String galaxyId, String beingId) {

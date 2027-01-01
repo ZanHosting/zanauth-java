@@ -34,6 +34,8 @@ public final class SignInStart {
 
     @Override
     public String toString() {
-        return "SignInStart[url=" + url + ", pending=" + pending + "]";
+        // The address's query holds state, nonce and any login hint.
+        int query = url.indexOf('?');
+        return "SignInStart[url=" + (query < 0 ? url : url.substring(0, query)) + ", pending=" + pending + "]";
     }
 }

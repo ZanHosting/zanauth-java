@@ -81,6 +81,9 @@ public final class SignInClient {
         if (options.resource != null) {
             params.put("resource", options.resource);
         }
+        if (options.inviteKey != null && !options.inviteKey.isEmpty()) {
+            params.put("za_invite_key", options.inviteKey);
+        }
         return new SignInStart(endpoint + (endpoint.contains("?") ? "&" : "?") + Http.form(params), pending);
     }
 
@@ -117,6 +120,15 @@ public final class SignInClient {
 
     /** {@code callbackUrl} must be the full URL ZanAuth redirected the user back to. */
     public Session finish(String callbackUrl, PendingSignIn pending) {
+        return finish(callbackUrl, pending, null);
+    }
+
+    /**
+     * The same, telling ZanAuth the visitor's address. Send it when the IP address check is on. A null
+     * {@code clientIp} sends none.
+     */
+    public Session finish(String callbackUrl, PendingSignIn pending, String clientIp) {
+        Map<String, String> form = new LinkedHashMap<>(TokensClient.clientIpField(clientIp));
         if (clock.getAsLong() >= pending.expiresAt()) {
             throw new CallbackException("pending_expired", "The sign-in took too long. Start it again.");
         }
@@ -140,11 +152,11 @@ public final class SignInClient {
         if (code.isEmpty()) {
             throw new CallbackException("invalid_callback", "Callback URL is missing 'code'.");
         }
-        Map<String, Object> data = grant.request(Map.of(
-            "grant_type", "authorization_code",
-            "code", code,
-            "redirect_uri", pending.redirectUri(),
-            "code_verifier", pending.codeVerifier()));
+        form.put("grant_type", "authorization_code");
+        form.put("code", code);
+        form.put("redirect_uri", pending.redirectUri());
+        form.put("code_verifier", pending.codeVerifier());
+        Map<String, Object> data = grant.request(form);
         Claims claims = null;
         if (data.get("id_token") instanceof String idToken && !idToken.isEmpty()) {
             claims = tokens.verifyIdToken(idToken, pending.nonce());

@@ -38,10 +38,20 @@ public final class RequestClient {
      * when this client has a credential.
      */
     public AuthResult authenticate(Function<String, String> header, String audience, List<byte[]> sessionKeys, String cookieName) {
+        return authenticate(header, audience, sessionKeys, cookieName, null);
+    }
+
+    /**
+     * The same, telling ZanAuth the visitor's address, for a static key limited to address ranges.
+     * {@code sessionKeys} and {@code clientIp} may be null.
+     */
+    public AuthResult authenticate(
+        Function<String, String> header, String audience, List<byte[]> sessionKeys, String cookieName, String clientIp) {
         if (audience == null || audience.isEmpty()) {
             return new SignedOut("invalid_config", "The expected audience is empty.", null);
         }
         try {
+            TokensClient.clientIpField(clientIp);
             String authorization = header.apply("Authorization");
             if (authorization != null && !authorization.isEmpty()) {
                 String[] parts = authorization.trim().split(" ", 2);
@@ -52,7 +62,7 @@ public final class RequestClient {
                 if (token.split("\\.", -1).length == 3 || !auth.confidential()) {
                     return new SignedIn(tokens.verifyAccessToken(token, audience), token);
                 }
-                Introspection found = tokens.introspect(token);
+                Introspection found = tokens.introspect(token, clientIp);
                 if (!found.active()) {
                     return new SignedOut("invalid_token", "The key is not active.", null);
                 }

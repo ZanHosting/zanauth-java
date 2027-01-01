@@ -60,8 +60,13 @@ public class WebSignIn {
                     redirect(exchange, "/");
                 }
                 case "/logout" -> {
+                    // Only this app's own form signs out: another site's link is a GET, and its POST brings no SameSite=Lax cookie.
+                    if (!exchange.getRequestMethod().equals("POST") || !cookies.containsKey("za_session")) {
+                        redirect(exchange, "/");
+                        return;
+                    }
                     forget(exchange, "za_session");
-                    Session session = cookies.containsKey("za_session") ? client.session.open(cookies, keys) : null;
+                    Session session = client.session.open(cookies, keys);
                     redirect(exchange, client.signOut.url(session, APP + "/"));
                 }
                 default -> {
@@ -94,7 +99,7 @@ public class WebSignIn {
                     }
                     Claims claims = client.tokens.verifyAccessToken(session.accessToken(), System.getenv("ZANAUTH_AUDIENCE"));
                     page(exchange, 200, "Signed in as " + escape(claims.subject()) + ". <a href=\""
-                        + escape(client.account.url()) + "\">Account</a> <a href=\"/logout\">Sign out</a>");
+                        + escape(client.account.url()) + "\">Account</a> <form method=\"post\" action=\"/logout\"><button>Sign out</button></form>");
                 }
             }
         } catch (ZanAuthException error) {

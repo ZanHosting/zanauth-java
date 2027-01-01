@@ -118,10 +118,21 @@ public final class SessionClient {
 
     /** Exchanges the session's refresh token for fresh tokens (refresh tokens rotate on use). */
     public Session refresh(Session session) {
+        return refresh(session, null);
+    }
+
+    /**
+     * Refreshes, telling ZanAuth the visitor's address, which it needs when the IP address check is on.
+     * A null {@code clientIp} sends none.
+     */
+    public Session refresh(Session session, String clientIp) {
+        Map<String, String> form = new LinkedHashMap<>(TokensClient.clientIpField(clientIp));
         if (session.refreshToken() == null) {
             throw new SessionException("invalid_session", "The session has no refresh token.");
         }
-        Map<String, Object> data = grant.request(Map.of("grant_type", "refresh_token", "refresh_token", session.refreshToken()));
+        form.put("grant_type", "refresh_token");
+        form.put("refresh_token", session.refreshToken());
+        Map<String, Object> data = grant.request(form);
         Claims claims = null;
         if (data.get("id_token") instanceof String idToken && !idToken.isEmpty()) {
             claims = tokens.verifyRefreshedIdToken(idToken);

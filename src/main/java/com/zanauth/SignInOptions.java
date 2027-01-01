@@ -12,6 +12,7 @@ public final class SignInOptions {
     String loginHint;
     String uiLocales;
     String resource;
+    String inviteKey;
 
     SignInOptions copy() {
         SignInOptions copy = new SignInOptions();
@@ -21,6 +22,7 @@ public final class SignInOptions {
         copy.loginHint = loginHint;
         copy.uiLocales = uiLocales;
         copy.resource = resource;
+        copy.inviteKey = inviteKey;
         return copy;
     }
 
@@ -46,6 +48,12 @@ public final class SignInOptions {
 
     public SignInOptions resource(String value) {
         resource = value;
+        return this;
+    }
+
+    /** The invite's key, from the {@code za_invite_key} in the address of the app's start page. */
+    public SignInOptions inviteKey(String value) {
+        inviteKey = value;
         return this;
     }
 

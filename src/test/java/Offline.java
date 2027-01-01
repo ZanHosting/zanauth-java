@@ -339,6 +339,34 @@ public final class Offline {
             () -> client.tokens.verifyAccessToken(jwt(later, Map.of(), "RS256"), "urn:api"));
         fake.keys = all;
 
+        // The kept keys' end: 24 hours after the last good read, refused until the next good one.
+        long beforeTheDay = now.get();
+        Client old = Client.builder(issuer, "app").clientSecret("s").clock(now::get).build();
+        now.addAndGet(61);
+        Runnable fromOld = () -> old.tokens.verifyAccessToken(
+            jwt(with(base, "iat", now.get(), "exp", now.get() + 300)), "urn:api");
+        fromOld.run();
+        fake.broken.put("/jwks", 500);
+        fake.broken.put("/.well-known/openid-configuration", 500);
+        now.addAndGet(86399);
+        fromOld.run();
+        check("and so does the kept discovery document", !old.account.url().isEmpty());
+        now.addAndGet(1);
+        refused("a day after the last good read", "oauth_error", fromOld::run);
+        refused("the discovery document too", "oauth_error", () -> old.account.url());
+        fake.broken.clear();
+        now.addAndGet(61);
+        fromOld.run();
+        check("the next good read brings it back", !old.account.url().isEmpty());
+        SignInStart started = old.signIn.start("https://app.example/callback",
+            new SignInOptions().loginHint("hint-not-to-be-seen"));
+        check("a printed sign-in start", !started.toString().contains("not-to-be-seen")
+            && !started.toString().contains(started.pending().state())
+            && !started.toString().contains(started.pending().nonce()), started.toString());
+        refused("api over plain http elsewhere", "invalid_config",
+            () -> Client.builder(issuer, "app").clientSecret("s").apiUrl("http://example.com").build());
+        now.set(beforeTheDay);
+
         // Discovery refusals.
         java.util.function.Supplier<Client> fresh = () -> Client.builder(issuer, "app").clientSecret("s").clock(now::get).build();
         fake.discovery = Map.of("issuer", "https://other.example");
@@ -459,6 +487,14 @@ public final class Offline {
         check("session holds sub, iss and the claims", "being".equals(session.subject()) && issuer.equals(session.issuer())
             && session.claims().subject().equals("being"));
         check("session", session.refreshToken().equals("r1") && session.expiresAt() == now.get() + 3600 && session.accessTokenExpiresAt() == now.get() + 300);
+        client.signIn.finish("https://app.example/cb?" + query(good), pending, "203.0.113.7");
+        String exchanged = fake.calls("/token").get(fake.calls("/token").size() - 1).body();
+        check("finish sends the client IP", exchanged.contains("za_client_ip=203.0.113.7") && exchanged.contains("grant_type=authorization_code"));
+        client.signIn.finish("https://app.example/cb?" + query(good), pending);
+        check("finish without a client IP, no field", !fake.calls("/token").get(fake.calls("/token").size() - 1).body().contains("za_client_ip"));
+        int exchanges = fake.calls("/token").size();
+        refused("finish, bad client IP", "invalid_config", () -> client.signIn.finish("https://app.example/cb?" + query(good), pending, "example.com"));
+        check("a bad client IP at finish sends nothing", fake.calls("/token").size() == exchanges);
         fake.token = with(answer, "id_token", null);
         refused("openid without id token", "invalid_token", finish.apply(good));
         fake.token = with(answer, "za_session_exp", null);
@@ -565,6 +601,7 @@ public final class Offline {
 
         fake.introspection = Map.of("active", true, "sub", "svc", "client_id", "c", "scope", "a b", "exp", now.get() + 60);
         Introspection found = client.tokens.introspect("static-key");
+        clientIps(fake, client, now.get());
         check("introspection fields", found.active() && "svc".equals(found.subject()) && "c".equals(found.clientId())
             && "a b".equals(found.scope()) && found.expiresAt() == now.get() + 60 && "svc".equals(found.raw().get("sub")));
 
@@ -652,6 +689,18 @@ public final class Offline {
         // Options may be reused across requests; one user's login_hint must not leak into another.
         check("the caller's options are unchanged",
             !SignInClient.startFromInitiateLogin(issuer, null, mapped, redirect, options).url().contains("login_hint"));
+        SignInOptions invited = new SignInOptions().inviteKey("inv-1").extraParameter("za_invite_key", "extra");
+        for (String hint : new String[] {"a@b.test", null}) {
+            Map<String, String> asked = form(SignInClient.startFromInitiateLogin(issuer, hint, mapped, redirect, invited).url().split("\\?", 2)[1]);
+            check("initiate login passes the invite on, hint " + (hint != null) + ", before an extra one", asked.get("za_invite_key").equals("inv-1"));
+        }
+        SignInOptions empty = new SignInOptions().inviteKey("").extraParameter("za_invite_key", "extra");
+        check("an empty invite key leaves an extra one",
+            form(SignInClient.startFromInitiateLogin(issuer, null, mapped, redirect, empty).url().split("\\?", 2)[1]).get("za_invite_key").equals("extra"));
+        for (String none : new String[] {null, ""}) {
+            check("no invite key, none sent",
+                !SignInClient.startFromInitiateLogin(issuer, null, mapped, redirect, new SignInOptions().inviteKey(none)).url().contains("za_invite_key"));
+        }
         SignInClient.startFromInitiateLogin(issuer, "a", Map.of(issuer + "/", client)::get, redirect);
     }
 
@@ -723,6 +772,36 @@ public final class Offline {
             back.forEach((name, value) -> returned.put(name, (String) value));
             check("and Java opens what JavaScript sealed again", same(client.session.open(returned, key), large));
         }
+    }
+
+    static void clientIps(FakeIssuer fake, Client client, long now) throws Exception {
+        Map<String, String> named = Map.of("Authorization", "Bearer static-key");
+        java.util.function.Function<String, String> last = path -> fake.calls(path).get(fake.calls(path).size() - 1).body();
+        for (String ip : List.of("203.0.113.7", "2001:db8::7", "::ffff:203.0.113.7")) {
+            String field = "za_client_ip=" + java.net.URLEncoder.encode(ip, StandardCharsets.UTF_8);
+            client.tokens.introspect("static-key", ip);
+            check("introspect sends " + ip, last.apply("/introspect").contains(field) && last.apply("/introspect").contains("token=static-key"));
+            client.request.authenticate(named::get, "urn:api", null, SessionClient.SESSION_COOKIE, ip);
+            check("authenticate sends " + ip, last.apply("/introspect").contains(field));
+        }
+        client.tokens.introspect("static-key", null);
+        check("no client IP, no field", !last.apply("/introspect").contains("za_client_ip"));
+        Session held = Session.builder().accessToken("a").accessTokenExpiresAt(1).refreshToken("r").expiresAt(now + 900).build();
+        int sent = fake.calls("/introspect").size() + fake.calls("/token").size();
+        for (String ip : List.of("", "example.com", "192.0.2.0/24", "1", "010.0.0.1", "256.1.1.1", "[::1]", "fe80::1%eth0", "1.2.3.4, 5.6.7.8", "1.2.3.4\n", "::g", "1:2")) {
+            refused("introspect, client IP " + ip, "invalid_config", () -> client.tokens.introspect("static-key", ip));
+            refused("refresh, client IP " + ip, "invalid_config", () -> client.session.refresh(held, ip));
+            check("authenticate, client IP " + ip, client.request.authenticate(named::get, "urn:api", null, SessionClient.SESSION_COOKIE, ip)
+                instanceof SignedOut out && out.code().equals("invalid_config"));
+        }
+        check("a bad client IP sends nothing", fake.calls("/introspect").size() + fake.calls("/token").size() == sent);
+        var kept = fake.token;
+        fake.token = Map.of("access_token", "a2", "expires_in", 300, "za_session_exp", now + 900);
+        client.session.refresh(held, "203.0.113.7");
+        check("refresh sends the client IP", last.apply("/token").contains("za_client_ip=203.0.113.7") && last.apply("/token").contains("refresh_token=r"));
+        client.session.refresh(held);
+        check("refresh without a client IP, no field", !last.apply("/token").contains("za_client_ip"));
+        fake.token = kept;
     }
 
     static void out(Client client, Map<String, String> headers, String code, List<byte[]> keys) {

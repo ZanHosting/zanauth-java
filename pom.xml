@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!--
   `mvn install` builds the JAR and installs it into your local Maven repository so other projects can
-  declare com.zanhosting:zanauth:2026.12.1 as a dependency.
+  declare com.zanhosting:zanauth:2026.12.2 as a dependency.
   Tests are run via ./test.sh rather than Maven Surefire.
 -->
 <project xmlns="http://maven.apache.org/POM/4.0.0"
@@ -11,7 +11,7 @@
 
   <groupId>com.zanhosting</groupId>
   <artifactId>zanauth</artifactId>
-  <version>2026.12.1</version>
+  <version>2026.12.2</version>
   <packaging>jar</packaging>
 
   <name>ZanAuth SDK for Java</name>
