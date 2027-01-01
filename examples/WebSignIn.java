@@ -9,6 +9,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.Base64;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 
 public class WebSignIn {
     static final Client client = Client.builder(System.getenv("ZANAUTH_ISSUER"), System.getenv("ZANAUTH_CLIENT_ID"))
@@ -59,8 +60,8 @@ public class WebSignIn {
                     redirect(exchange, "/");
                 }
                 case "/logout" -> {
-                    Session session = cookies.containsKey("za_session") ? client.session.open(cookies, keys) : null;
                     forget(exchange, "za_session");
+                    Session session = cookies.containsKey("za_session") ? client.session.open(cookies, keys) : null;
                     redirect(exchange, client.signOut.url(session, APP + "/"));
                 }
                 default -> {
@@ -68,9 +69,27 @@ public class WebSignIn {
                         page(exchange, 200, "<a href=\"/login\">Sign in</a>");
                         return;
                     }
-                    Session session = client.session.open(cookies, keys);
+                    // A cookie this app cannot read, or a session that has ended, is removed, so the next visit starts over.
+                    Session session;
+                    try {
+                        session = client.session.open(cookies, keys);
+                    } catch (ZanAuthException error) {
+                        forget(exchange, "za_session");
+                        throw error;
+                    }
                     if (session.accessTokenExpiresAt() <= System.currentTimeMillis() / 1000 + 30 && session.refreshToken() != null) {
-                        session = client.session.refresh(session);
+                        try {
+                            session = client.session.refresh(session);
+                        } catch (ZanAuthException error) {
+                            // Only invalid_grant ends the session. After anything else, such as an outage, it stays and the next request tries again.
+                            if (!"invalid_grant".equals(error.oauthError())) {
+                                System.err.println("Refresh failed: " + error.code() + " " + Objects.toString(error.oauthError(), "") + ": " + error.getMessage());
+                                page(exchange, 503, "We couldn't refresh your session right now. Reload the page to try again.");
+                                return;
+                            }
+                            forget(exchange, "za_session");
+                            throw error;
+                        }
                         keep(exchange, client.session.seal(session, keys), session.expiresAt());
                     }
                     Claims claims = client.tokens.verifyAccessToken(session.accessToken(), System.getenv("ZANAUTH_AUDIENCE"));
@@ -79,7 +98,6 @@ public class WebSignIn {
                 }
             }
         } catch (ZanAuthException error) {
-            forget(exchange, "za_session");
             page(exchange, 400, escape(error.code() + ": " + error.getMessage()) + " <a href=\"/login\">Sign in again</a>");
         }
     }

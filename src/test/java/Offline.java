@@ -283,6 +283,8 @@ public final class Offline {
             Base64Url.encode("{\"alg\":\"none\",\"typ\":\"at+jwt\",\"kid\":\"k\"}".getBytes()) + "."
                 + Base64Url.encode(Json.write(base).getBytes()) + ".AA", "urn:api"));
         refused("unlisted alg", "algorithm_not_allowed", access.apply(Map.of(), Map.of("alg", "HS256")));
+        refused("crit", "invalid_token", access.apply(Map.of(), Map.of("crit", List.of("x-unknown"))));
+        refused("empty crit", "invalid_token", access.apply(Map.of(), Map.of("crit", List.of())));
         refused("listed but unsupported", "unsupported_algorithm", access.apply(Map.of(), Map.of("alg", "PS512")));
         refused("typ", "invalid_token_type", access.apply(Map.of(), Map.of("typ", "JWT")));
         refused("iss", "invalid_issuer", access.apply(Map.of("iss", issuer + "/"), Map.of()));

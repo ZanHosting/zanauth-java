@@ -112,6 +112,9 @@ public final class TokensClient {
                 && listed.contains(alg))) {
             throw new TokenException("algorithm_not_allowed", "The issuer does not sign with this algorithm.");
         }
+        if (header.containsKey("crit")) {
+            throw new TokenException("invalid_token", "JWT header has critical extensions (crit), and this SDK supports none.");
+        }
         Object typ = header.get("typ");
         if (types == null) {
             // Reject access tokens offered where an ID token is expected.
