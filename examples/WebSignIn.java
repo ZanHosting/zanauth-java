@@ -25,6 +25,12 @@ public class WebSignIn {
         System.out.println(APP);
     }
 
+    // The user's IP address, as this server saw the request come from. Behind a proxy or load balancer, use the address your own proxy recorded, and never a header that a visitor can set.
+    static String clientIp(HttpExchange exchange) {
+        // Java writes a link-local IPv6 address with its network interface after a %, which is no part of the address.
+        return exchange.getRemoteAddress().getAddress().getHostAddress().split("%")[0];
+    }
+
     static void cookie(HttpExchange exchange, String name, String value, long seconds) {
         // Mark cookies Secure everywhere except plain http://localhost, where Safari drops Secure cookies.
         String secure = APP.startsWith("http://localhost") ? "" : "; Secure";
@@ -54,7 +60,7 @@ public class WebSignIn {
                 }
                 case "/callback" -> {
                     PendingSignIn pending = client.session.openPending(cookies, keys);
-                    Session session = client.signIn.finish(APP + exchange.getRequestURI(), pending);
+                    Session session = client.signIn.finish(APP + exchange.getRequestURI(), pending, clientIp(exchange));
                     forget(exchange, "za_pending");
                     keep(exchange, client.session.seal(session, keys), session.expiresAt());
                     redirect(exchange, "/");
@@ -84,7 +90,7 @@ public class WebSignIn {
                     }
                     if (session.accessTokenExpiresAt() <= System.currentTimeMillis() / 1000 + 30 && session.refreshToken() != null) {
                         try {
-                            session = client.session.refresh(session);
+                            session = client.session.refresh(session, clientIp(exchange));
                         } catch (ZanAuthException error) {
                             // Only invalid_grant ends the session. After anything else, such as an outage, it stays and the next request tries again.
                             if (!"invalid_grant".equals(error.oauthError())) {
